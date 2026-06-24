@@ -1,0 +1,102 @@
+1. Phân tích lỗi Clean Code của mã nguồn ban đầu
+Vi phạm SRP (Single Responsibility Principle): vừa đọc file, xử lý dữ liệu và ghi file trong cùng một phương thức.
+Tên biến khó hiểu: f, out, r, l, t, p.
+Không kiểm tra dữ liệu null, rỗng.
+Không xử lý riêng IOException, NumberFormatException.
+Dùng System.out.println() thay vì logging.
+Khai báo throws Exception quá chung chung.
+Vòng lặp và điều kiện lồng nhau gây khó bảo trì.
+Hardcode logic xử lý trong một phương thức lớn.
+2. Chuỗi Prompt Refinement Chain
+Vòng 1 – Robustness
+Hãy refactor đoạn code theo hướng tăng độ ổn định (Robustness). Bổ sung kiểm tra null, chuỗi rỗng và số lượng cột CSV hợp lệ. Xử lý IOException và NumberFormatException riêng biệt. Nếu gặp dòng dữ liệu lỗi thì ghi nhận và bỏ qua dòng đó, không làm sập toàn bộ quá trình xử lý.
+Vòng 2 – Clean Code & SRP
+Tiếp tục refactor theo Clean Code. Tách logic thành các lớp/phương thức riêng biệt: FileReaderService, ReportCalculator, ReportWriter. Đổi tên tất cả biến sang dạng CamelCase có ý nghĩa nghiệp vụ rõ ràng. Giảm mức độ lồng nhau của if-else và vòng lặp.
+Vòng 3 – Logging & Context Tuning
+Tiếp tục tối ưu theo chuẩn doanh nghiệp. Sử dụng Lombok @Slf4j thay cho System.out.println(). Thêm log cho các bước đọc file, xử lý dữ liệu và ghi báo cáo. Loại bỏ giá trị hardcode, truyền đường dẫn qua tham số hoặc cấu hình. Sinh mã nguồn Java hoàn chỉnh sau tối ưu.
+3. Mã nguồn Java sau tối ưu
+import lombok.extern.slf4j.Slf4j;
+import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
+
+record ReportData(double totalAmount, List<String> completedOrderIds) {}
+@Slf4j
+class OrderFileReader {
+    public List<String> readLines(String inputFilePath) throws IOException {
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader reader =
+                     new BufferedReader(new FileReader(inputFilePath))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+}
+
+@Slf4j
+class ReportCalculator {
+    public ReportData calculate(List<String> lines) {
+        double totalAmount = 0;
+        List<String> orderIds = new ArrayList<>();
+        for (String line : lines) {
+            try {
+                if (line == null || line.isBlank()) {
+                    continue;
+                }
+                String[] columns = line.split(",");
+                if (columns.length < 3) {
+                    log.warn("Invalid record: {}", line);
+                    continue;
+                }
+                String orderId = columns[0];
+                double amount = Double.parseDouble(columns[1]);
+                String status = columns[2];
+                if ("COMPLETED".equals(status) && amount > 100) {
+                    totalAmount += amount;
+                    orderIds.add(orderId);
+                }
+            } catch (NumberFormatException ex) {
+                log.warn("Invalid amount: {}", line);
+            }
+        }
+        return new ReportData(totalAmount, orderIds);
+    }
+}
+@Slf4j
+class ReportWriter {
+    public void write(String outputFilePath,
+                      ReportData reportData) throws IOException {
+        try (PrintWriter writer =
+                     new PrintWriter(new FileWriter(outputFilePath))) {
+            writer.println("Total: " + reportData.totalAmount());
+            for (String orderId : reportData.completedOrderIds()) {
+                writer.println("Order ID: " + orderId);
+            }
+        }
+    }
+}
+
+@Slf4j
+public class ReportGenerator {
+    private final OrderFileReader fileReader = new OrderFileReader();
+    private final ReportCalculator reportCalculator = new ReportCalculator();
+    private final ReportWriter reportWriter = new ReportWriter();
+    public void generateReport(String inputFilePath,
+                               String outputFilePath) {
+        try {
+
+            List<String> lines =
+                    fileReader.readLines(inputFilePath);
+            ReportData reportData =
+                    reportCalculator.calculate(lines);
+            reportWriter.write(outputFilePath, reportData);
+            log.info("Report generated successfully from {}",
+                    inputFilePath);
+        } catch (IOException ex) {
+            log.error("Error processing report", ex);
+        }
+    }
+}
